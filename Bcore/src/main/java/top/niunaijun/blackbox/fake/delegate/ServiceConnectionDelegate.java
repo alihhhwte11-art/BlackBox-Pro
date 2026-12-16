@@ -16,7 +16,7 @@ import black.android.app.BRIServiceConnectionO;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 
 public class ServiceConnectionDelegate extends IServiceConnection.Stub {
-    private static final Map<IBinder, IServiceConnection> sServiceConnectDelegate = new HashMap<>();
+    private static final Map<IBinder, ServiceConnectionDelegate> sServiceConnectDelegate = new HashMap<>();
     private final IServiceConnection mConn;
     private final ComponentName mComponentName;
 
@@ -25,14 +25,14 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
         this.mComponentName = targetComponent;
     }
 
-    public static IServiceConnection getDelegate(IBinder iBinder) {
+    public static ServiceConnectionDelegate getDelegate(IBinder iBinder) {
         return sServiceConnectDelegate.get(iBinder);
     }
 
     public static IServiceConnection createProxy(IServiceConnection base, Intent intent) {
         final IBinder iBinder = base.asBinder();
-        IServiceConnection delegate = sServiceConnectDelegate.get(iBinder);
-        if (delegate == null) {
+        ServiceConnectionDelegate target = sServiceConnectDelegate.get(iBinder);
+        if (target == null) {
             try {
                 iBinder.linkToDeath(new IBinder.DeathRecipient() {
                     @Override
@@ -44,25 +44,25 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
-            final ServiceConnectionDelegate target = new ServiceConnectionDelegate(base, intent.getComponent());
-            delegate = (IServiceConnection) Proxy.newProxyInstance(
-                    IServiceConnection.class.getClassLoader(),
-                    new Class[]{IServiceConnection.class},
-                    new InvocationHandler() {
-                        @Override
-                        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-                            if ("connected".equals(method.getName()) && args != null && args.length >= 2) {
-                                boolean dead = args.length >= 3 && args[args.length - 1] instanceof Boolean ? (Boolean) args[args.length - 1] : false;
-                                target.connected((ComponentName) args[0], (IBinder) args[1], dead);
-                                return null;
-                            }
-                            return method.invoke(target, args);
-                        }
-                    }
-            );
-            sServiceConnectDelegate.put(iBinder, delegate);
+            target = new ServiceConnectionDelegate(base, intent.getComponent());
+            sServiceConnectDelegate.put(iBinder, target);
         }
-        return delegate;
+        final ServiceConnectionDelegate finalTarget = target;
+        return (IServiceConnection) Proxy.newProxyInstance(
+                IServiceConnection.class.getClassLoader(),
+                new Class[]{IServiceConnection.class},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                        if ("connected".equals(method.getName()) && args != null && args.length >= 2) {
+                            boolean dead = args.length >= 3 && args[args.length - 1] instanceof Boolean ? (Boolean) args[args.length - 1] : false;
+                            finalTarget.connected((ComponentName) args[0], (IBinder) args[1], dead);
+                            return null;
+                        }
+                        return method.invoke(finalTarget, args);
+                    }
+                }
+        );
     }
 
     @Override
