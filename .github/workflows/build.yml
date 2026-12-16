@@ -20,9 +20,89 @@ jobs:
         run: |
           ANDROID_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" | sort -V | tail -n 1)
           mkdir -p patch_dir/io/vanta/fake/delegate
-          sed 's/package com\.mundo\.fake\.delegate;/package io.vanta.fake.delegate;/g; s/com\.mundo\./io.vanta./g' \
-            MundoCore/src/main/java/com/mundo/fake/delegate/ServiceConnectionDelegate.java \
-            > patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          cat << 'EOF' > patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          package io.vanta.fake.delegate;
+
+          import android.app.IServiceConnection;
+          import android.content.ComponentName;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.RemoteException;
+          import java.lang.reflect.InvocationHandler;
+          import java.lang.reflect.Method;
+          import java.lang.reflect.Proxy;
+          import java.util.HashMap;
+          import java.util.Map;
+
+          public class ServiceConnectionDelegate extends IServiceConnection.Stub {
+              private static final Map<IBinder, ServiceConnectionDelegate> sServiceConnectDelegate = new HashMap<>();
+              private final IServiceConnection mConn;
+              private final ComponentName mComponentName;
+
+              private ServiceConnectionDelegate(IServiceConnection mConn, ComponentName targetComponent) {
+                  this.mConn = mConn;
+                  this.mComponentName = targetComponent;
+              }
+
+              public static ServiceConnectionDelegate getDelegate(IBinder iBinder) {
+                  return sServiceConnectDelegate.get(iBinder);
+              }
+
+              public static IServiceConnection createProxy(IServiceConnection base, Intent intent) {
+                  final IBinder iBinder = base.asBinder();
+                  ServiceConnectionDelegate target = sServiceConnectDelegate.get(iBinder);
+                  if (target == null) {
+                      try {
+                          iBinder.linkToDeath(new IBinder.DeathRecipient() {
+                              @Override
+                              public void binderDied() {
+                                  sServiceConnectDelegate.remove(iBinder);
+                                  iBinder.unlinkToDeath(this, 0);
+                              }
+                          }, 0);
+                      } catch (RemoteException e) {
+                          e.printStackTrace();
+                      }
+                      target = new ServiceConnectionDelegate(base, intent.getComponent());
+                      sServiceConnectDelegate.put(iBinder, target);
+                  }
+                  final ServiceConnectionDelegate finalTarget = target;
+                  return (IServiceConnection) Proxy.newProxyInstance(
+                          IServiceConnection.class.getClassLoader(),
+                          new Class[]{IServiceConnection.class},
+                          new InvocationHandler() {
+                              @Override
+                              public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                                  if ("connected".equals(method.getName()) && args != null && args.length >= 2) {
+                                      boolean dead = args.length >= 3 && args[args.length - 1] instanceof Boolean ? (Boolean) args[args.length - 1] : false;
+                                      finalTarget.connected((ComponentName) args[0], (IBinder) args[1], dead);
+                                      return null;
+                                  }
+                                  return method.invoke(finalTarget, args);
+                              }
+                          }
+                  );
+              }
+
+              @Override
+              public void connected(ComponentName name, IBinder service) throws RemoteException {
+                  connected(name, service, false);
+              }
+
+              public void connected(ComponentName name, IBinder service, boolean dead) throws RemoteException {
+                  ComponentName targetName = mComponentName != null ? mComponentName : name;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      try {
+                          Method m = mConn.getClass().getMethod("connected", ComponentName.class, IBinder.class, boolean.class);
+                          m.invoke(mConn, targetName, service, dead);
+                          return;
+                      } catch (Throwable ignored) {}
+                  }
+                  mConn.connected(targetName, service);
+              }
+          }
+          EOF
           javac -cp "$ANDROID_JAR:VantaCore/libs/classes.jar" -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
           zip -d VantaCore/libs/classes.jar "io/vanta/fake/delegate/ServiceConnectionDelegate*.class" || true
           jar uf VantaCore/libs/classes.jar -C patch_dir io/vanta/fake/delegate/
