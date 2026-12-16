@@ -18,11 +18,12 @@ jobs:
 
       - name: Patch VantaCore classes.jar for Android 15/16
         run: |
+          ANDROID_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" | sort -V | tail -n 1)
           mkdir -p patch_dir/io/vanta/fake/delegate
           sed 's/package com\.mundo\.fake\.delegate;/package io.vanta.fake.delegate;/g; s/com\.mundo\./io.vanta./g' \
             MundoCore/src/main/java/com/mundo/fake/delegate/ServiceConnectionDelegate.java \
             > patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
-          javac -cp VantaCore/libs/classes.jar -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          javac -cp "$ANDROID_JAR:VantaCore/libs/classes.jar" -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
           zip -d VantaCore/libs/classes.jar "io/vanta/fake/delegate/ServiceConnectionDelegate*.class" || true
           jar uf VantaCore/libs/classes.jar -C patch_dir io/vanta/fake/delegate/
 
