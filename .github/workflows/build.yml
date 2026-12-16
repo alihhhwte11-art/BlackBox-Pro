@@ -15,6 +15,17 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+
+      - name: Patch VantaCore classes.jar for Android 15/16
+        run: |
+          mkdir -p patch_dir/io/vanta/fake/delegate
+          sed 's/package com\.mundo\.fake\.delegate;/package io.vanta.fake.delegate;/g; s/com\.mundo\./io.vanta./g' \
+            MundoCore/src/main/java/com/mundo/fake/delegate/ServiceConnectionDelegate.java \
+            > patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          javac -cp VantaCore/libs/classes.jar -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          zip -d VantaCore/libs/classes.jar "io/vanta/fake/delegate/ServiceConnectionDelegate*.class" || true
+          jar uf VantaCore/libs/classes.jar -C patch_dir io/vanta/fake/delegate/
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Build APK
