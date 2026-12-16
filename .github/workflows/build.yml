@@ -17,10 +17,10 @@ jobs:
           distribution: 'temurin'
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Build 64-bit APK
+      - name: Build APK
         env:
-          JAVA_TOOL_OPTIONS: "-Xmx4g"
-        run: ./gradlew assembleBlackBox64Debug --continue || ./gradlew assembleDebug --stacktrace
+          JAVA_TOOL_OPTIONS: "-Xmx4g --add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED --add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED"
+        run: ./gradlew assembleDebug --stacktrace
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
