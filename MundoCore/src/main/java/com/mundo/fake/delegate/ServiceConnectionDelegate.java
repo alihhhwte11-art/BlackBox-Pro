@@ -6,7 +6,9 @@ import android.content.Intent;
 import android.os.IBinder;
 import android.os.RemoteException;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,7 +16,7 @@ import com.mundo.env.android.app.BRIServiceConnectionO;
 import com.mundo.utils.compat.BuildCompat;
 
 public class ServiceConnectionDelegate extends IServiceConnection.Stub {
-    private static final Map<IBinder, ServiceConnectionDelegate> sServiceConnectDelegate = new HashMap<>();
+    private static final Map<IBinder, IServiceConnection> sServiceConnectDelegate = new HashMap<>();
     private final IServiceConnection mConn;
     private final ComponentName mComponentName;
 
@@ -23,13 +25,13 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
         this.mComponentName = targetComponent;
     }
 
-    public static ServiceConnectionDelegate getDelegate(IBinder iBinder) {
+    public static IServiceConnection getDelegate(IBinder iBinder) {
         return sServiceConnectDelegate.get(iBinder);
     }
 
     public static IServiceConnection createProxy(IServiceConnection base, Intent intent) {
         final IBinder iBinder = base.asBinder();
-        ServiceConnectionDelegate delegate = sServiceConnectDelegate.get(iBinder);
+        IServiceConnection delegate = sServiceConnectDelegate.get(iBinder);
         if (delegate == null) {
             try {
                 iBinder.linkToDeath(new IBinder.DeathRecipient() {
@@ -42,7 +44,22 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
             } catch (RemoteException e) {
                 e.printStackTrace();
             }
-            delegate = new ServiceConnectionDelegate(base, intent.getComponent());
+            final ServiceConnectionDelegate target = new ServiceConnectionDelegate(base, intent.getComponent());
+            delegate = (IServiceConnection) Proxy.newProxyInstance(
+                    IServiceConnection.class.getClassLoader(),
+                    new Class[]{IServiceConnection.class},
+                    new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                            if ("connected".equals(method.getName()) && args != null && args.length >= 2) {
+                                boolean dead = args.length >= 3 && args[args.length - 1] instanceof Boolean ? (Boolean) args[args.length - 1] : false;
+                                target.connected((ComponentName) args[0], (IBinder) args[1], dead);
+                                return null;
+                            }
+                            return method.invoke(target, args);
+                        }
+                    }
+            );
             sServiceConnectDelegate.put(iBinder, delegate);
         }
         return delegate;
@@ -65,17 +82,6 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
             BRIServiceConnectionO.get(mConn).connected(targetName, service, dead);
         } else {
             mConn.connected(name, service);
-        }
-    }
-
-    // دالة التوافق الجديدة لنظام Android 15 و 16 (IBinderSession)
-    public void connected(ComponentName name, IBinder service, android.app.IBinderSession session, boolean dead) throws RemoteException {
-        try {
-            ComponentName targetName = mComponentName != null ? mComponentName : name;
-            Method m = mConn.getClass().getMethod("connected", ComponentName.class, IBinder.class, android.app.IBinderSession.class, boolean.class);
-            m.invoke(mConn, targetName, service, session, dead);
-        } catch (Throwable e) {
-            connected(name, service, dead);
         }
     }
 }
