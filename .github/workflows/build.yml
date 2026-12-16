@@ -19,19 +19,25 @@ jobs:
       - name: Patch VantaCore classes.jar for Android 15/16
         run: |
           ANDROID_JAR=$(find $ANDROID_HOME/platforms -name "android.jar" | sort -V | tail -n 1)
-          mkdir -p patch_dir/io/vanta/fake/delegate
+          mkdir -p stub_dir/android/app patch_dir/io/vanta/fake/delegate
+          
+          cat << 'EOF' > stub_dir/android/app/IBinderSession.java
+          package android.app;
+          public interface IBinderSession extends android.os.IInterface {}
+          EOF
+          javac -cp "$ANDROID_JAR" -d stub_dir stub_dir/android/app/IBinderSession.java
+
           cat << 'EOF' > patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
           package io.vanta.fake.delegate;
 
+          import android.app.IBinderSession;
           import android.app.IServiceConnection;
           import android.content.ComponentName;
           import android.content.Intent;
           import android.os.Build;
           import android.os.IBinder;
           import android.os.RemoteException;
-          import java.lang.reflect.InvocationHandler;
           import java.lang.reflect.Method;
-          import java.lang.reflect.Proxy;
           import java.util.HashMap;
           import java.util.Map;
 
@@ -51,8 +57,8 @@ jobs:
 
               public static IServiceConnection createProxy(IServiceConnection base, Intent intent) {
                   final IBinder iBinder = base.asBinder();
-                  ServiceConnectionDelegate target = sServiceConnectDelegate.get(iBinder);
-                  if (target == null) {
+                  ServiceConnectionDelegate delegate = sServiceConnectDelegate.get(iBinder);
+                  if (delegate == null) {
                       try {
                           iBinder.linkToDeath(new IBinder.DeathRecipient() {
                               @Override
@@ -64,25 +70,10 @@ jobs:
                       } catch (RemoteException e) {
                           e.printStackTrace();
                       }
-                      target = new ServiceConnectionDelegate(base, intent.getComponent());
-                      sServiceConnectDelegate.put(iBinder, target);
+                      delegate = new ServiceConnectionDelegate(base, intent.getComponent());
+                      sServiceConnectDelegate.put(iBinder, delegate);
                   }
-                  final ServiceConnectionDelegate finalTarget = target;
-                  return (IServiceConnection) Proxy.newProxyInstance(
-                          IServiceConnection.class.getClassLoader(),
-                          new Class[]{IServiceConnection.class},
-                          new InvocationHandler() {
-                              @Override
-                              public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-                                  if ("connected".equals(method.getName()) && args != null && args.length >= 2) {
-                                      boolean dead = args.length >= 3 && args[args.length - 1] instanceof Boolean ? (Boolean) args[args.length - 1] : false;
-                                      finalTarget.connected((ComponentName) args[0], (IBinder) args[1], dead);
-                                      return null;
-                                  }
-                                  return method.invoke(finalTarget, args);
-                              }
-                          }
-                  );
+                  return delegate;
               }
 
               @Override
@@ -101,9 +92,19 @@ jobs:
                   }
                   mConn.connected(targetName, service);
               }
+
+              public void connected(ComponentName name, IBinder service, IBinderSession session, boolean dead) throws RemoteException {
+                  ComponentName targetName = mComponentName != null ? mComponentName : name;
+                  try {
+                      Method m = mConn.getClass().getMethod("connected", ComponentName.class, IBinder.class, IBinderSession.class, boolean.class);
+                      m.invoke(mConn, targetName, service, session, dead);
+                      return;
+                  } catch (Throwable ignored) {}
+                  connected(name, service, dead);
+              }
           }
           EOF
-          javac -cp "$ANDROID_JAR:VantaCore/libs/classes.jar" -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
+          javac -cp "stub_dir:$ANDROID_JAR:VantaCore/libs/classes.jar" -d patch_dir patch_dir/io/vanta/fake/delegate/ServiceConnectionDelegate.java
           zip -d VantaCore/libs/classes.jar "io/vanta/fake/delegate/ServiceConnectionDelegate*.class" || true
           jar uf VantaCore/libs/classes.jar -C patch_dir io/vanta/fake/delegate/
 
