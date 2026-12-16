@@ -6,12 +6,12 @@ import android.content.Intent;
 import android.os.IBinder;
 import android.os.RemoteException;
 
+import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
 
 import black.android.app.BRIServiceConnectionO;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
-
 
 public class ServiceConnectionDelegate extends IServiceConnection.Stub {
     private static final Map<IBinder, ServiceConnectionDelegate> sServiceConnectDelegate = new HashMap<>();
@@ -58,6 +58,16 @@ public class ServiceConnectionDelegate extends IServiceConnection.Stub {
             BRIServiceConnectionO.get(mConn).connected(mComponentName, service, dead);
         } else {
             mConn.connected(name, service);
+        }
+    }
+
+    // دالة التوافق الجديدة لنظام Android 15 و 16 (IBinderSession)
+    public void connected(ComponentName name, IBinder service, android.app.IBinderSession session, boolean dead) throws RemoteException {
+        try {
+            Method m = mConn.getClass().getMethod("connected", ComponentName.class, IBinder.class, android.app.IBinderSession.class, boolean.class);
+            m.invoke(mConn, mComponentName, service, session, dead);
+        } catch (Throwable e) {
+            connected(name, service, dead);
         }
     }
 }
