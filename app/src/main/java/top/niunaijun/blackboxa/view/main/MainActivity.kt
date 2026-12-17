@@ -205,7 +205,7 @@ class MainActivity : LoadingActivity() {
         updateLicenseBadge()
     }
 
-    private fun showFastAppPickerDialog() {
+        private fun showFastAppPickerDialog() {
         try {
             val perm = "com.android.permission.GET_INSTALLED_APPS"
             if (ContextCompat.checkSelfPermission(this, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -213,10 +213,11 @@ class MainActivity : LoadingActivity() {
             }
         } catch (_: Throwable) {}
 
-        Toast.makeText(this, "⏳ جاري جلب تطبيقات الهاتف...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "⏳ جاري جلب التطبيقات بالأيقونات...", Toast.LENGTH_SHORT).show()
         val userId = viewBinding.viewPager.currentItem
         Thread {
-            val apps = mutableListOf<Pair<String, String>>()
+            data class FastApp(val name: String, val pkg: String, val icon: android.graphics.drawable.Drawable?)
+            val apps = mutableListOf<FastApp>()
             try {
                 val pm = packageManager
                 val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -229,29 +230,48 @@ class MainActivity : LoadingActivity() {
                     if (pkg == packageName || added.contains(pkg)) continue
                     added.add(pkg)
                     val label = info.loadLabel(pm).toString()
-                    apps.add(Pair(label, pkg))
+                    val icon = try { info.loadIcon(pm) } catch (_: Exception) { null }
+                    apps.add(FastApp(label, pkg, icon))
                 }
             } catch (_: Exception) {}
 
-            val sorted = apps.sortedBy { it.first.lowercase() }
+            val sorted = apps.sortedBy { it.name.lowercase() }
             runOnUiThread {
                 if (sorted.isEmpty()) {
                     Toast.makeText(this, "اضغط مرة أخرى بعد الموافقة على إذن التطبيقات", Toast.LENGTH_LONG).show()
                 } else {
-                    val names = sorted.map { "${it.first} (${it.second})" }.toTypedArray()
-                    android.app.AlertDialog.Builder(this)
+                    val adapter = object : android.widget.ArrayAdapter<FastApp>(this, android.R.layout.select_dialog_item, sorted) {
+                        override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                            val tv = super.getView(position, convertView, parent) as TextView
+                            val item = sorted[position]
+                            tv.text = "  ${item.name}"
+                            tv.setTextColor(Color.parseColor("#F8FAFC"))
+                            tv.textSize = 15f
+                            tv.setPadding(32, 24, 32, 24)
+                            item.icon?.let { d ->
+                                d.setBounds(0, 0, 96, 96)
+                                tv.setCompoundDrawables(d, null, null, null)
+                            }
+                            return tv
+                        }
+                    }
+
+                    val dialog = android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                         .setTitle("📲 اختر تطبيقاً لاستنساخه (${sorted.size})")
-                        .setItems(names) { _, which ->
-                            val selectedPkg = sorted[which].second
-                            Toast.makeText(this, "⏳ جاري استنساخ ${sorted[which].first}...", Toast.LENGTH_SHORT).show()
-                            fragmentList[userId].installApk(selectedPkg)
+                        .setAdapter(adapter) { _, which ->
+                            val selected = sorted[which]
+                            Toast.makeText(this, "⏳ جاري استنساخ ${selected.name}...", Toast.LENGTH_SHORT).show()
+                            fragmentList[userId].installApk(selected.pkg)
                         }
                         .setNegativeButton("إغلاق", null)
-                        .show()
+                        .create()
+                    dialog.window?.setBackgroundDrawableResource(android.R.color.background_dark)
+                    dialog.show()
                 }
             }
         }.start()
     }
+
 
     private fun showCameraSettingsDialog() {
         val camDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera1")
