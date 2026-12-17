@@ -53,17 +53,21 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <Button
+        <TextView
             android:id="@+id/btn_pick_vcam_video"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="10dp"
-            android:backgroundTint="#EAB308"
+            android:background="#EAB308"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
             android:text="📂 اختيار فيديو للكاميرا الافتراضية"
             android:textColor="#14120C"
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
+
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/viewPager"
         android:layout_width="match_parent"
