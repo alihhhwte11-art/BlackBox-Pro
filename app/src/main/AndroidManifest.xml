@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
 
     <application
@@ -56,5 +57,9 @@
                 <action android:name="android.intent.action.MAIN" />
             </intent-filter>
         </activity>
+                <service
+            android:name=".service.FloatingVcamService"
+            android:exported="false" />
+
     </application>
 </manifest>
