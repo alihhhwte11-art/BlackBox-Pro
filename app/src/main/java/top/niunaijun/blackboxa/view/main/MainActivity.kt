@@ -24,6 +24,7 @@ import androidx.core.content.edit
 import androidx.viewpager2.widget.ViewPager2
 import com.afollestad.materialdialogs.MaterialDialog
 import com.afollestad.materialdialogs.input.input
+import com.afollestad.materialdialogs.list.listItems
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.App
@@ -48,7 +49,6 @@ class MainActivity : LoadingActivity() {
     private var currentUser = 0
 
     private val CLOUDFLARE_WORKER_URL = "https://" + "curly-silence-2a8f.alihhhwte11.workers.dev"
-
 
     private var tvLicenseBadge: TextView? = null
     private var tvVcamStatus: TextView? = null
@@ -78,7 +78,6 @@ class MainActivity : LoadingActivity() {
             initFab()
             initToolbarSubTitle()
             checkStoragePermission()
-            requestXiaomiAppsPermission()
 
             try { BlackBoxCore.get().onAfterMainActivityOnCreate(this) } catch (_: Exception) {}
         } catch (e: Exception) {
@@ -92,10 +91,14 @@ class MainActivity : LoadingActivity() {
         viewBinding.viewPager.setBackgroundColor(Color.parseColor("#090B10"))
         viewBinding.fab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EAB308"))
 
+        val vpParams = viewBinding.viewPager.layoutParams as? ViewGroup.MarginLayoutParams
+        vpParams?.topMargin = 360
+        viewBinding.viewPager.layoutParams = vpParams
+
         val proBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#131722"))
-            setPadding(36, 28, 36, 28)
+            setPadding(36, 24, 36, 24)
         }
 
         val topRow = LinearLayout(this).apply {
@@ -106,7 +109,7 @@ class MainActivity : LoadingActivity() {
         tvVcamStatus = TextView(this).apply {
             text = "🎥 الكاميرا الافتراضية: جاهزة"
             setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 14f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -115,8 +118,8 @@ class MainActivity : LoadingActivity() {
             text = "🔒 وضع المعاينة"
             setTextColor(Color.parseColor("#EAB308"))
             setBackgroundColor(Color.parseColor("#26EAB308"))
-            setPadding(24, 10, 24, 10)
-            textSize = 12f
+            setPadding(20, 8, 20, 8)
+            textSize = 11f
             setTypeface(null, Typeface.BOLD)
             setOnClickListener { if (!isProActivated()) showProActivationDialog() }
         }
@@ -125,38 +128,82 @@ class MainActivity : LoadingActivity() {
         topRow.addView(tvLicenseBadge)
         proBar.addView(topRow)
 
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val lpRow = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lpRow.topMargin = 20
+            layoutParams = lpRow
+        }
+
         val pickBtn = TextView(this).apply {
-            text = "📂 اختيار فيديو للكاميرا الافتراضية"
+            text = "📂 اختيار فيديو"
             setTextColor(Color.parseColor("#14120C"))
             setBackgroundColor(Color.parseColor("#EAB308"))
             gravity = Gravity.CENTER
-            setPadding(20, 26, 20, 26)
-            textSize = 14f
+            setPadding(16, 22, 16, 22)
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            lp.topMargin = 24
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             setOnClickListener {
                 if (!isProActivated()) showProActivationDialog()
                 else pickVcamVideoLauncher.launch("video/*")
             }
         }
-        proBar.addView(pickBtn)
+
+        val settingsBtn = TextView(this).apply {
+            text = "⚙️ إعدادات الكاميرا"
+            setTextColor(Color.parseColor("#EAB308"))
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            gravity = Gravity.CENTER
+            setPadding(16, 22, 16, 22)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.marginStart = 16
+            layoutParams = lp
+            setOnClickListener {
+                if (!isProActivated()) showProActivationDialog()
+                else showCameraSettingsDialog()
+            }
+        }
+
+        btnRow.addView(pickBtn)
+        btnRow.addView(settingsBtn)
+        proBar.addView(btnRow)
 
         val lpMain = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lpMain.topMargin = 165
+        lpMain.topMargin = 160
         lpMain.leftMargin = 24
         lpMain.rightMargin = 24
         rootGroup.addView(proBar, lpMain)
         updateLicenseBadge()
     }
-    private fun requestXiaomiAppsPermission() {
-        try {
-            val perm = "com.android.permission.GET_INSTALLED_APPS"
-            if (ContextCompat.checkSelfPermission(this, perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(perm), 2026)
+    private fun showCameraSettingsDialog() {
+        val camDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera1")
+        if (!camDir.exists()) camDir.mkdirs()
+
+        val disableFile = File(camDir, "disable.jpg")
+        val soundFile = File(camDir, "no-silent.jpg")
+        val toastFile = File(camDir, "no_toast.jpg")
+
+        val options = arrayOf(
+            if (disableFile.exists()) "🔴 الكاميرا الافتراضية: متوقفة (اضغط للتشغيل)" else "🟢 الكاميرا الافتراضية: تعمل (اضغط للإيقاف)",
+            if (soundFile.exists()) "🔊 صوت الفيديو: مفعل (اضغط للكتم)" else "🔇 صوت الفيديو: مكتوم (اضغط للتفعيل)",
+            if (toastFile.exists()) "🔕 إشعارات الكاميرا: مخفية (اضغط للإظهار)" else "🔔 إشعارات الكاميرا: ظاهرة (اضغط للإخفاء)"
+        )
+
+        MaterialDialog(this).show {
+            title(text = "⚙️ إعدادات الكاميرا الافتراضية")
+            listItems(items = options.toList()) { _, index, _ ->
+                when (index) {
+                    0 -> if (disableFile.exists()) disableFile.delete() else disableFile.createNewFile()
+                    1 -> if (soundFile.exists()) soundFile.delete() else soundFile.createNewFile()
+                    2 -> if (toastFile.exists()) toastFile.delete() else toastFile.createNewFile()
+                }
+                Toast.makeText(this@MainActivity, "✅ تم تحديث الإعداد!", Toast.LENGTH_SHORT).show()
             }
-        } catch (_: Throwable) {}
+            positiveButton(text = "إغلاق")
+        }
     }
 
     private fun isProActivated(): Boolean {
@@ -228,7 +275,6 @@ class MainActivity : LoadingActivity() {
             }
         }.start()
     }
-
     override fun onResume() {
         super.onResume()
         checkStoragePermission()
