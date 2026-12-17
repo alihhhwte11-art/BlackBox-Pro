@@ -611,7 +611,7 @@ class MainActivity : LoadingActivity() {
         mViewPagerAdapter.notifyDataSetChanged()
     }
 
-    private val apkPathResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        private val apkPathResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) {
             it.data?.let { data ->
                 val userId = data.getIntExtra("userID", 0)
