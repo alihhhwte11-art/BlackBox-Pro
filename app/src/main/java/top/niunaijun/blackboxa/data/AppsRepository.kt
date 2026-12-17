@@ -7,15 +7,12 @@ import android.util.Log
 import android.webkit.URLUtil
 import androidx.lifecycle.MutableLiveData
 import top.niunaijun.blackbox.BlackBoxCore
-import top.niunaijun.blackbox.utils.AbiUtils
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.App
 import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.bean.AppInfo
 import top.niunaijun.blackboxa.bean.InstalledAppBean
-import top.niunaijun.blackboxa.util.MemoryManager
 import top.niunaijun.blackboxa.util.getString
-import java.io.File
 
 class AppsRepository {
     val TAG: String = "AppsRepository"
@@ -56,9 +53,6 @@ class AppsRepository {
                         addedPkgs.add(pkg)
 
                         val appInfo = pm.getApplicationInfo(pkg, 0)
-                        val file = File(appInfo.sourceDir)
-                        if (!AbiUtils.isSupport(file)) continue
-
                         val info = AppInfo(
                             safeLoadAppLabel(appInfo),
                             safeLoadAppIcon(appInfo),
@@ -106,6 +100,7 @@ class AppsRepository {
             appsLiveData.postValue(emptyList())
         }
     }
+
     fun getVmInstallList(userId: Int, appsLiveData: MutableLiveData<List<AppInfo>>) {
         try {
             val blackBoxCore = BlackBoxCore.get()
@@ -139,10 +134,16 @@ class AppsRepository {
     fun installApk(source: String, userId: Int, resultLiveData: MutableLiveData<String>) {
         try {
             val blackBoxCore = BlackBoxCore.get()
-            val installResult = if (URLUtil.isValidUrl(source)) {
+            val installResult = if (source.startsWith("content://") || source.startsWith("file://")) {
                 blackBoxCore.installPackageAsUser(Uri.parse(source), userId)
             } else {
-                blackBoxCore.installPackageAsUser(source, userId)
+                val res = blackBoxCore.installPackageAsUser(source, userId)
+                if (!res.success) {
+                    val appInfo = App.getContext().packageManager.getApplicationInfo(source, 0)
+                    blackBoxCore.installPackageAsUser(appInfo.sourceDir, userId)
+                } else {
+                    res
+                }
             }
             if (installResult.success) {
                 updateAppSortList(userId, installResult.packageName, true)
