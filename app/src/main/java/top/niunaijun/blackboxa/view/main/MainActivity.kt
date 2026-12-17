@@ -77,6 +77,12 @@ class MainActivity : LoadingActivity() {
             initFab()
             initToolbarSubTitle()
             checkStoragePermission()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+} else {
+    startService(Intent(this, top.niunaijun.blackboxa.service.FloatingVcamService::class.java))
+}
+
 
             try { BlackBoxCore.get().onAfterMainActivityOnCreate(this) } catch (_: Exception) {}
         } catch (e: Exception) {
