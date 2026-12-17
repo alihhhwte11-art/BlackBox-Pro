@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.fake.service;
 
+import android.graphics.SurfaceTexture;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.view.Surface;
@@ -53,9 +54,11 @@ public class VirtualCameraProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Object cameraClient = method.invoke(who, args);
-            if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
-                return wrapCamera1Client(cameraClient);
-            }
+            try {
+                if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
+                    return wrapCamera1Client(cameraClient);
+                }
+            } catch (Throwable ignored) {}
             return cameraClient;
         }
     }
@@ -65,9 +68,11 @@ public class VirtualCameraProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Object cameraClient = method.invoke(who, args);
-            if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
-                return wrapCamera1Client(cameraClient);
-            }
+            try {
+                if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
+                    return wrapCamera1Client(cameraClient);
+                }
+            } catch (Throwable ignored) {}
             return cameraClient;
         }
     }
@@ -77,9 +82,11 @@ public class VirtualCameraProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             Object deviceUser = method.invoke(who, args);
-            if (deviceUser != null && VirtualCameraEngine.getVideoFile() != null) {
-                return wrapCameraDeviceUser(deviceUser);
-            }
+            try {
+                if (deviceUser != null && VirtualCameraEngine.getVideoFile() != null) {
+                    return wrapCameraDeviceUser(deviceUser);
+                }
+            } catch (Throwable ignored) {}
             return deviceUser;
         }
     }
@@ -93,14 +100,20 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                 realClient.getClass().getClassLoader(),
                 interfaces,
                 (proxy, method, args) -> {
-                    String name = method.getName();
-                    if (("setPreviewTarget".equals(name) || "setPreviewDisplay".equals(name)) && args != null && args.length > 0 && args[0] instanceof Surface) {
-                        File video = VirtualCameraEngine.getVideoFile();
-                        if (video != null) {
-                            VirtualCameraEngine.playVideoOnSurface((Surface) args[0]);
-                            Slog.i(TAG, "VCam intercepted Camera1 Surface!");
+                    try {
+                        String name = method.getName();
+                        if (("setPreviewTarget".equals(name) || "setPreviewDisplay".equals(name)) && args != null && args.length > 0 && args[0] instanceof Surface) {
+                            File video = VirtualCameraEngine.getVideoFile();
+                            if (video != null) {
+                                Surface realSurface = (Surface) args[0];
+                                VirtualCameraEngine.playVideoOnSurface(realSurface);
+                                // تمرير سطح وهمي للكاميرا الحقيقية لمنع التضارب والانهيار
+                                SurfaceTexture dummyTex = new SurfaceTexture(0);
+                                dummyTex.setDefaultBufferSize(1280, 720);
+                                args[0] = new Surface(dummyTex);
+                            }
                         }
-                    }
+                    } catch (Throwable ignored) {}
                     return method.invoke(realClient, args);
                 }
             );
@@ -118,47 +131,50 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                 realDeviceUser.getClass().getClassLoader(),
                 interfaces,
                 (proxy, method, args) -> {
-                    String name = method.getName();
-                    if ("createStream".equals(name) && args != null && args.length > 0 && args[0] != null) {
-                        File video = VirtualCameraEngine.getVideoFile();
-                        if (video != null) {
-                            Surface targetSurface = extractSurfaceFromOutputConfig(args[0]);
-                            if (targetSurface != null) {
-                                VirtualCameraEngine.playVideoOnSurface(targetSurface);
-                                Slog.i(TAG, "VCam intercepted Camera2 stream Surface!");
+                    try {
+                        String name = method.getName();
+                        if ("createStream".equals(name) && args != null && args.length > 0 && args[0] != null) {
+                            File video = VirtualCameraEngine.getVideoFile();
+                            if (video != null) {
+                                Surface targetSurface = extractAndReplaceSurface(args[0]);
+                                if (targetSurface != null) {
+                                    VirtualCameraEngine.playVideoOnSurface(targetSurface);
+                                    Slog.i(TAG, "VCam safely hooked Camera2 stream!");
+                                }
                             }
                         }
+                    } catch (Throwable e) {
+                        Slog.e(TAG, "Safe catch in createStream: " + e.getMessage());
                     }
                     return method.invoke(realDeviceUser, args);
                 }
             );
         } catch (Throwable e) {
-            Slog.e(TAG, "Error wrapping ICameraDeviceUser: " + e.getMessage());
             return realDeviceUser;
         }
     }
 
-    private static Surface extractSurfaceFromOutputConfig(Object outputConfig) {
+    @SuppressWarnings("unchecked")
+    private static Surface extractAndReplaceSurface(Object outputConfig) {
         try {
-            Method getSurfaces = outputConfig.getClass().getMethod("getSurfaces");
-            Object listObj = getSurfaces.invoke(outputConfig);
-            if (listObj instanceof java.util.List) {
-                java.util.List<?> list = (java.util.List<?>) listObj;
-                if (!list.isEmpty() && list.get(0) instanceof Surface) {
-                    return (Surface) list.get(0);
-                }
-            }
-        } catch (Throwable ignored) {}
+            SurfaceTexture dummyTex = new SurfaceTexture(0);
+            dummyTex.setDefaultBufferSize(1280, 720);
+            Surface dummySurface = new Surface(dummyTex);
 
-        try {
             for (Field f : outputConfig.getClass().getDeclaredFields()) {
                 f.setAccessible(true);
                 Object val = f.get(outputConfig);
-                if (val instanceof Surface) return (Surface) val;
+                if (val instanceof Surface) {
+                    Surface real = (Surface) val;
+                    f.set(outputConfig, dummySurface);
+                    return real;
+                }
                 if (val instanceof java.util.List) {
-                    java.util.List<?> list = (java.util.List<?>) val;
+                    java.util.List<Object> list = (java.util.List<Object>) val;
                     if (!list.isEmpty() && list.get(0) instanceof Surface) {
-                        return (Surface) list.get(0);
+                        Surface real = (Surface) list.get(0);
+                        list.set(0, dummySurface);
+                        return real;
                     }
                 }
             }
