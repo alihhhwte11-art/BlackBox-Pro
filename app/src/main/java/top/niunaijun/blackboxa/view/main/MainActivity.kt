@@ -47,7 +47,8 @@ class MainActivity : LoadingActivity() {
     private val fragmentList = mutableListOf<AppsFragment>()
     private var currentUser = 0
 
-    private val CLOUDFLARE_WORKER_URL = "https://workers.dev"
+    private val CLOUDFLARE_WORKER_URL = "https://" + "curly-silence-2a8f.alihhhwte11.workers.dev"
+
 
     private var tvLicenseBadge: TextView? = null
     private var tvVcamStatus: TextView? = null
