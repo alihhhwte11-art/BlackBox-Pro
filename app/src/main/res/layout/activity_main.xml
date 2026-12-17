@@ -2,6 +2,7 @@
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://android.com"
     xmlns:app="http://android.com"
     xmlns:tools="http://android.com"
+
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#090B10"
