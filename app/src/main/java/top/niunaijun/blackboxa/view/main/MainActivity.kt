@@ -2,6 +2,7 @@ package top.niunaijun.blackboxa.view.main
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -37,7 +38,6 @@ import top.niunaijun.blackboxa.view.list.ListActivity
 import top.niunaijun.blackboxa.view.setting.SettingActivity
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : LoadingActivity() {
@@ -47,8 +47,7 @@ class MainActivity : LoadingActivity() {
     private val fragmentList = mutableListOf<AppsFragment>()
     private var currentUser = 0
 
-    // ضع رابط قاعدة بيانات Firebase أو Cloudflare الخاص بك هنا:
-    private val FIREBASE_DB_URL = "https://firebaseio.com"
+    private val CLOUDFLARE_WORKER_URL = "https://workers.dev"
 
     private var tvLicenseBadge: TextView? = null
     private var tvVcamStatus: TextView? = null
@@ -70,6 +69,8 @@ class MainActivity : LoadingActivity() {
             setContentView(viewBinding.root)
             initToolbar(viewBinding.toolbarLayout.toolbar, R.string.app_name)
             viewBinding.toolbarLayout.toolbar.setBackgroundColor(Color.parseColor("#131722"))
+            viewBinding.toolbarLayout.toolbar.setTitleTextColor(Color.parseColor("#EAB308"))
+            viewBinding.toolbarLayout.toolbar.setSubtitleTextColor(Color.parseColor("#94A3B8"))
 
             injectGoldProBar()
             initViewPager()
@@ -84,9 +85,12 @@ class MainActivity : LoadingActivity() {
         }
     }
 
-    // بناء الشريط الأسود والذهبي برمجياً دون الحاجة لتعديل XML معقد
     private fun injectGoldProBar() {
         val rootGroup = viewBinding.root as? ViewGroup ?: return
+        rootGroup.setBackgroundColor(Color.parseColor("#090B10"))
+        viewBinding.viewPager.setBackgroundColor(Color.parseColor("#090B10"))
+        viewBinding.fab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EAB308"))
+
         val proBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#131722"))
@@ -138,9 +142,8 @@ class MainActivity : LoadingActivity() {
         }
         proBar.addView(pickBtn)
 
-        // إضافة الشريط أسفل التولبار مباشرة
         val lpMain = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lpMain.topMargin = 160
+        lpMain.topMargin = 165
         lpMain.leftMargin = 24
         lpMain.rightMargin = 24
         rootGroup.addView(proBar, lpMain)
@@ -202,18 +205,11 @@ class MainActivity : LoadingActivity() {
     private fun verifyCloudCode(code: String) {
         Toast.makeText(this, "جاري التحقق...", Toast.LENGTH_SHORT).show()
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "UNKNOWN"
+        val checkUrl = "$CLOUDFLARE_WORKER_URL/?action=verify&code=$code&device=$deviceId"
         Thread {
             try {
-                val url = URL("$FIREBASE_DB_URL/codes/$code.json")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.requestMethod = "GET"
-                val response = conn.inputStream.bufferedReader().readText().replace("\"", "").trim()
-                if (response == "unused" || response == deviceId) {
-                    val putConn = url.openConnection() as HttpURLConnection
-                    putConn.requestMethod = "PUT"
-                    putConn.doOutput = true
-                    putConn.outputStream.write("\"$deviceId\"".toByteArray())
-                    putConn.inputStream.close()
+                val response = URL(checkUrl).readText().trim()
+                if (response == "OK") {
                     getSharedPreferences("pro_license", Context.MODE_PRIVATE).edit {
                         putBoolean("is_active", true)
                     }
@@ -221,8 +217,10 @@ class MainActivity : LoadingActivity() {
                         updateLicenseBadge()
                         Toast.makeText(this, "🎉 تم تفعيل النسخة بنجاح!", Toast.LENGTH_LONG).show()
                     }
+                } else if (response == "USED") {
+                    runOnUiThread { Toast.makeText(this, "⚠️ هذا الكود مستخدم مسبقاً على جهاز آخر!", Toast.LENGTH_LONG).show() }
                 } else {
-                    runOnUiThread { Toast.makeText(this, "❌ الكود غير صحيح أو مستخدم مسبقاً!", Toast.LENGTH_LONG).show() }
+                    runOnUiThread { Toast.makeText(this, "❌ كود التفعيل غير صحيح!", Toast.LENGTH_LONG).show() }
                 }
             } catch (_: Exception) {
                 runOnUiThread { Toast.makeText(this, "تعذر الاتصال بخادم التفعيل!", Toast.LENGTH_LONG).show() }
