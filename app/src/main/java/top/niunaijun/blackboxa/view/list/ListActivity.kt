@@ -37,46 +37,54 @@ class ListActivity : BaseActivity() {
         viewBinding.recyclerView.layoutManager = LinearLayoutManager(this)
 
         initSearchView()
-        loadAllAppsNow()
+        loadAllAppsInBackground()
     }
 
-    private fun loadAllAppsNow() {
+    private fun loadAllAppsInBackground() {
+        viewBinding.stateView.showLoading()
         val userID = intent.getIntExtra("userID", 0)
-        val result = mutableListOf<InstalledAppBean>()
-        try {
-            val pm = packageManager
-            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-            }
-            val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
-            val addedPkgs = HashSet<String>()
-            val core = BlackBoxCore.get()
 
-            for (info in resolveInfos) {
-                val pkg = info.activityInfo.packageName
-                if (pkg == packageName || addedPkgs.contains(pkg)) continue
-                addedPkgs.add(pkg)
-                try {
-                    val appInfo = pm.getApplicationInfo(pkg, 0)
-                    val label = pm.getApplicationLabel(appInfo).toString()
-                    val icon = pm.getApplicationIcon(appInfo)
-                    result.add(
-                        InstalledAppBean(
-                            label,
-                            icon,
-                            pkg,
-                            appInfo.sourceDir,
-                            core.isInstalled(pkg, userID)
+        Thread {
+            val result = mutableListOf<InstalledAppBean>()
+            try {
+                val pm = packageManager
+                val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                }
+                val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
+                val addedPkgs = HashSet<String>()
+                val core = BlackBoxCore.get()
+
+                for (info in resolveInfos) {
+                    val pkg = info.activityInfo.packageName
+                    if (pkg == packageName || addedPkgs.contains(pkg)) continue
+                    addedPkgs.add(pkg)
+                    try {
+                        val appInfo = pm.getApplicationInfo(pkg, 0)
+                        val label = info.loadLabel(pm).toString()
+                        val icon = info.loadIcon(pm)
+                        result.add(
+                            InstalledAppBean(
+                                label,
+                                icon,
+                                pkg,
+                                appInfo.sourceDir,
+                                core.isInstalled(pkg, userID)
+                            )
                         )
-                    )
-                } catch (_: Exception) {}
-            }
-        } catch (_: Exception) {}
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
 
-        // ترتيب التطبيقات أبجدياً لتسهيل الاختيار
-        this.appList = result.sortedBy { it.name.lowercase() }
-        mAdapter.setItems(this.appList)
-        viewBinding.stateView.showContent()
+            val sorted = result.sortedBy { it.name.lowercase() }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    this.appList = sorted
+                    mAdapter.setItems(sorted)
+                    viewBinding.stateView.showContent()
+                }
+            }
+        }.start()
     }
 
     private fun initSearchView() {
