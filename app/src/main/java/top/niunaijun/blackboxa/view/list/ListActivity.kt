@@ -8,7 +8,6 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import cbfg.rvadapter.RVAdapter
 import com.ferfalk.simplesearchview.SimpleSearchView
@@ -16,18 +15,13 @@ import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.bean.InstalledAppBean
 import top.niunaijun.blackboxa.databinding.ActivityListBinding
-import top.niunaijun.blackboxa.util.InjectionUtil
 import top.niunaijun.blackboxa.util.inflate
 import top.niunaijun.blackboxa.view.base.BaseActivity
 
 class ListActivity : BaseActivity() {
 
     private val viewBinding: ActivityListBinding by inflate()
-
     private lateinit var mAdapter: RVAdapter<InstalledAppBean>
-
-    private lateinit var viewModel: ListViewModel
-
     private var appList: List<InstalledAppBean> = ArrayList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,69 +30,18 @@ class ListActivity : BaseActivity() {
 
         initToolbar(viewBinding.toolbarLayout.toolbar, R.string.installed_app, true)
 
-        mAdapter =
-                RVAdapter<InstalledAppBean>(this, ListAdapter())
-                        .bind(viewBinding.recyclerView)
-                        .setItemClickListener { _, item, _ -> finishWithResult(item.packageName) }
+        mAdapter = RVAdapter<InstalledAppBean>(this, ListAdapter())
+            .bind(viewBinding.recyclerView)
+            .setItemClickListener { _, item, _ -> finishWithResult(item.packageName) }
 
         viewBinding.recyclerView.layoutManager = LinearLayoutManager(this)
 
         initSearchView()
-        initViewModel()
+        loadAllAppsNow()
     }
 
-    private fun initSearchView() {
-        viewBinding.searchView.setOnQueryTextListener(
-                object : SimpleSearchView.OnQueryTextListener {
-                    override fun onQueryTextChange(newText: String): Boolean {
-                        filterApp(newText)
-                        return true
-                    }
-
-                    override fun onQueryTextCleared(): Boolean {
-                        return true
-                    }
-
-                    override fun onQueryTextSubmit(query: String): Boolean {
-                        return true
-                    }
-                }
-        )
-    }
-
-    private fun initViewModel() {
-        viewModel =
-                ViewModelProvider(this, InjectionUtil.getListFactory())
-                        .get(ListViewModel::class.java)
+    private fun loadAllAppsNow() {
         val userID = intent.getIntExtra("userID", 0)
-        viewModel.getInstallAppList(userID)
-        viewBinding.toolbarLayout.toolbar.setTitle(R.string.installed_app)
-
-        viewModel.loadingLiveData.observe(this) {
-            if (it) {
-                viewBinding.stateView.showLoading()
-            } else {
-                viewBinding.stateView.showContent()
-            }
-        }
-
-        viewModel.appsLiveData.observe(this) {
-            if (it != null) {
-                val finalList = if (it.isNotEmpty()) it else loadInstalledAppsDirectly(userID)
-                this.appList = finalList
-                viewBinding.searchView.setQuery("", false)
-                filterApp("")
-                if (finalList.isNotEmpty()) {
-                    viewBinding.stateView.showContent()
-                    viewModel.previewInstalledList()
-                } else {
-                    viewBinding.stateView.showEmpty()
-                }
-            }
-        }
-    }
-
-    private fun loadInstalledAppsDirectly(userID: Int): List<InstalledAppBean> {
         val result = mutableListOf<InstalledAppBean>()
         try {
             val pm = packageManager
@@ -129,21 +72,37 @@ class ListActivity : BaseActivity() {
                 } catch (_: Exception) {}
             }
         } catch (_: Exception) {}
-        return result
+
+        // ترتيب التطبيقات أبجدياً لتسهيل الاختيار
+        this.appList = result.sortedBy { it.name.lowercase() }
+        mAdapter.setItems(this.appList)
+        viewBinding.stateView.showContent()
+    }
+
+    private fun initSearchView() {
+        viewBinding.searchView.setOnQueryTextListener(
+            object : SimpleSearchView.OnQueryTextListener {
+                override fun onQueryTextChange(newText: String): Boolean {
+                    filterApp(newText)
+                    return true
+                }
+                override fun onQueryTextCleared(): Boolean = true
+                override fun onQueryTextSubmit(query: String): Boolean = true
+            }
+        )
     }
 
     private fun filterApp(newText: String) {
-        val newList =
-                this.appList.filter {
-                    it.name.contains(newText, true) or it.packageName.contains(newText, true)
-                }
+        val newList = this.appList.filter {
+            it.name.contains(newText, true) || it.packageName.contains(newText, true)
+        }
         mAdapter.setItems(newList)
     }
 
     private val openDocumentedResult =
-            registerForActivityResult(ActivityResultContracts.GetContent()) {
-                it?.run { finishWithResult(it.toString()) }
-            }
+        registerForActivityResult(ActivityResultContracts.GetContent()) {
+            it?.run { finishWithResult(it.toString()) }
+        }
 
     private fun finishWithResult(source: String) {
         intent.putExtra("source", source)
@@ -172,16 +131,7 @@ class ListActivity : BaseActivity() {
         menuInflater.inflate(R.menu.menu_list, menu)
         val item = menu!!.findItem(R.id.list_search)
         viewBinding.searchView.setMenuItem(item)
-
         return true
-    }
-
-    override fun onStop() {
-        super.onStop()
-        viewModel.loadingLiveData.postValue(true)
-        viewModel.loadingLiveData.removeObservers(this)
-        viewModel.appsLiveData.postValue(null)
-        viewModel.appsLiveData.removeObservers(this)
     }
 
     companion object {
