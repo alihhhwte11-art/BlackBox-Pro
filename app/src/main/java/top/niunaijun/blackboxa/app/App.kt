@@ -6,8 +6,6 @@ import android.content.Context
 import android.util.Log
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.utils.FileLogger
-import java.io.File
-import java.io.FileOutputStream
 
 class App : Application() {
 
@@ -42,24 +40,8 @@ class App : Application() {
         try {
             super.onCreate()
             AppManager.doOnCreate(mContext)
-            initBuiltInVirtualCamera()
         } catch (e: Exception) {
             Log.e("App", "Error in onCreate: ${e.message}", e)
-        }
-    }
-
-    private fun initBuiltInVirtualCamera() {
-        try {
-            BlackBoxCore.get().isXPEnable = true
-            val vcamFile = File(filesDir, "vcam_hook.apk")
-            if (!vcamFile.exists()) {
-                assets.open("vcam.apk").use { input ->
-                    FileOutputStream(vcamFile).use { output -> input.copyTo(output) }
-                }
-            }
-            BlackBoxCore.get().installXPModule(vcamFile.absolutePath)
-        } catch (e: Throwable) {
-            Log.e("App", "VCam init note: ${e.message}")
         }
     }
 }
