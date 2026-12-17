@@ -6,11 +6,12 @@ import android.content.Context
 import android.util.Log
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackbox.utils.FileLogger
+import java.io.File
+import java.io.FileOutputStream
 
 class App : Application() {
 
     companion object {
-
         @SuppressLint("StaticFieldLeak")
         @Volatile
         private lateinit var mContext: Context
@@ -24,44 +25,16 @@ class App : Application() {
     override fun attachBaseContext(base: Context?) {
         try {
             super.attachBaseContext(base)
-
             if (base != null) {
                 mContext = base
-                try {
-                    FileLogger.init(base)
-                } catch (e: Throwable) {
-                    Log.e("App", "Error in FileLogger.init: ${e.message}")
-                }
+                try { FileLogger.init(base) } catch (e: Throwable) {}
             }
-
-            try {
-                BlackBoxCore.get().closeCodeInit()
-            } catch (e: Exception) {
-                Log.e("App", "Error in closeCodeInit: ${e.message}")
-            }
-
-            try {
-                BlackBoxCore.get().onBeforeMainApplicationAttach(this, base)
-            } catch (e: Exception) {
-                Log.e("App", "Error in onBeforeMainApplicationAttach: ${e.message}")
-            }
-
-            try {
-                AppManager.doAttachBaseContext(base!!)
-            } catch (e: Exception) {
-                Log.e("App", "Error in doAttachBaseContext: ${e.message}")
-            }
-
-            try {
-                BlackBoxCore.get().onAfterMainApplicationAttach(this, base)
-            } catch (e: Exception) {
-                Log.e("App", "Error in onAfterMainApplicationAttach: ${e.message}")
-            }
+            try { BlackBoxCore.get().closeCodeInit() } catch (e: Exception) {}
+            try { BlackBoxCore.get().onBeforeMainApplicationAttach(this, base) } catch (e: Exception) {}
+            try { AppManager.doAttachBaseContext(base!!) } catch (e: Exception) {}
+            try { BlackBoxCore.get().onAfterMainApplicationAttach(this, base) } catch (e: Exception) {}
         } catch (e: Exception) {
-            Log.e("App", "Critical error in attachBaseContext: ${e.message}", e)
-            if (base != null) {
-                mContext = base
-            }
+            if (base != null) mContext = base
         }
     }
 
@@ -69,8 +42,24 @@ class App : Application() {
         try {
             super.onCreate()
             AppManager.doOnCreate(mContext)
+            initBuiltInVirtualCamera()
         } catch (e: Exception) {
             Log.e("App", "Error in onCreate: ${e.message}", e)
+        }
+    }
+
+    private fun initBuiltInVirtualCamera() {
+        try {
+            BlackBoxCore.get().isXPEnable = true
+            val vcamFile = File(filesDir, "vcam_hook.apk")
+            if (!vcamFile.exists()) {
+                assets.open("vcam.apk").use { input ->
+                    FileOutputStream(vcamFile).use { output -> input.copyTo(output) }
+                }
+            }
+            BlackBoxCore.get().installXPModule(vcamFile.absolutePath)
+        } catch (e: Throwable) {
+            Log.e("App", "VCam init note: ${e.message}")
         }
     }
 }
