@@ -92,6 +92,7 @@ import top.niunaijun.blackbox.utils.compat.BuildCompat;
 import top.niunaijun.blackbox.fake.service.ISettingsProviderProxy;
 import top.niunaijun.blackbox.fake.service.FeatureFlagUtilsProxy;
 import top.niunaijun.blackbox.fake.service.WorkManagerProxy;
+import top.niunaijun.blackbox.fake.service.VirtualCameraProxy;
 
 
 
@@ -130,6 +131,8 @@ public class HookManager {
             addInjector(new ReLinkerProxy());
             addInjector(new WorkManagerProxy());
             addInjector(new MediaRecorderProxy());
+                        addInjector(new VirtualCameraProxy());
+
             addInjector(new AudioRecordProxy());
             addInjector(new IMiuiSecurityManagerProxy());
             addInjector(new ISettingsProviderProxy());
