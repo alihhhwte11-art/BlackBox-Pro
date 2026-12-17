@@ -81,41 +81,45 @@ class AppsRepository {
     fun previewInstallList() {
         try {
             synchronized(mInstalledList) {
-                val installedApplications: List<ApplicationInfo> =
-                        BlackBoxCore.getPackageManager().getInstalledApplications(0)
+                val pm = BlackBoxCore.getPackageManager()
+                val mainIntent = android.content.Intent(android.content.Intent.ACTION_MAIN, null).apply {
+                    addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                }
+                val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
                 val installedList = mutableListOf<AppInfo>()
+                val addedPkgs = HashSet<String>()
 
-                for (installedApplication in installedApplications) {
+                for (resolveInfo in resolveInfos) {
                     try {
+                        val installedApplication = resolveInfo.activityInfo.applicationInfo
+                        val pkg = installedApplication.packageName
+                        if (addedPkgs.contains(pkg) || BlackBoxCore.get().isBlackBoxApp(pkg)) continue
+                        addedPkgs.add(pkg)
+
                         val file = File(installedApplication.sourceDir)
-
-                        if ((installedApplication.flags and ApplicationInfo.FLAG_SYSTEM) != 0)
-                                continue
-
                         if (!AbiUtils.isSupport(file)) continue
 
-                        
-                        if (BlackBoxCore.get().isBlackBoxApp(installedApplication.packageName)) {
-                            Log.d(
-                                    TAG,
-                                    "Filtering out BlackBox app: ${installedApplication.packageName}"
-                            )
-                            continue
-                        }
-
-                        val isXpModule = false
-
-                        val info =
-                                AppInfo(
-                                        safeLoadAppLabel(installedApplication),
-                                        safeLoadAppIcon(
-                                                installedApplication
-                                        ), 
-                                        installedApplication.packageName,
-                                        installedApplication.sourceDir,
-                                        isXpModule
-                                )
+                        val info = AppInfo(
+                            safeLoadAppLabel(installedApplication),
+                            safeLoadAppIcon(installedApplication),
+                            pkg,
+                            installedApplication.sourceDir,
+                            false
+                        )
                         installedList.add(info)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error processing app: ${e.message}")
+                    }
+                }
+                this.mInstalledList.clear()
+                this.mInstalledList.addAll(installedList)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error in previewInstallList: ${e.message}")
+        }
+    }
+
+    
                     } catch (e: Exception) {
                         Log.e(
                                 TAG,
