@@ -24,7 +24,6 @@ import androidx.core.content.edit
 import androidx.viewpager2.widget.ViewPager2
 import com.afollestad.materialdialogs.MaterialDialog
 import com.afollestad.materialdialogs.input.input
-import com.afollestad.materialdialogs.list.listItems
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.App
@@ -84,7 +83,6 @@ class MainActivity : LoadingActivity() {
             showErrorDialog("Error: ${e.stackTraceToString().take(300)}")
         }
     }
-
     private fun injectGoldProBar() {
         val rootGroup = viewBinding.root as? ViewGroup ?: return
         rootGroup.setBackgroundColor(Color.parseColor("#090B10"))
@@ -178,6 +176,7 @@ class MainActivity : LoadingActivity() {
         rootGroup.addView(proBar, lpMain)
         updateLicenseBadge()
     }
+
     private fun showCameraSettingsDialog() {
         val camDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), "Camera1")
         if (!camDir.exists()) camDir.mkdirs()
@@ -192,9 +191,9 @@ class MainActivity : LoadingActivity() {
             if (toastFile.exists()) "🔕 إشعارات الكاميرا: مخفية (اضغط للإظهار)" else "🔔 إشعارات الكاميرا: ظاهرة (اضغط للإخفاء)"
         )
 
-        MaterialDialog(this).show {
-            title(text = "⚙️ إعدادات الكاميرا الافتراضية")
-            listItems(items = options.toList()) { _, index, _ ->
+        android.app.AlertDialog.Builder(this)
+            .setTitle("⚙️ إعدادات الكاميرا الافتراضية")
+            .setItems(options) { _, index ->
                 when (index) {
                     0 -> if (disableFile.exists()) disableFile.delete() else disableFile.createNewFile()
                     1 -> if (soundFile.exists()) soundFile.delete() else soundFile.createNewFile()
@@ -202,10 +201,9 @@ class MainActivity : LoadingActivity() {
                 }
                 Toast.makeText(this@MainActivity, "✅ تم تحديث الإعداد!", Toast.LENGTH_SHORT).show()
             }
-            positiveButton(text = "إغلاق")
-        }
+            .setPositiveButton("إغلاق", null)
+            .show()
     }
-
     private fun isProActivated(): Boolean {
         return getSharedPreferences("pro_license", Context.MODE_PRIVATE).getBoolean("is_active", false)
     }
@@ -275,6 +273,7 @@ class MainActivity : LoadingActivity() {
             }
         }.start()
     }
+
     override fun onResume() {
         super.onResume()
         checkStoragePermission()
