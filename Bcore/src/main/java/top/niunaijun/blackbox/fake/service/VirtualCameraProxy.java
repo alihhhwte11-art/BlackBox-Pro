@@ -48,6 +48,30 @@ public class VirtualCameraProxy extends BinderInvocationStub {
         return false;
     }
 
+    @ProxyMethod("connect")
+    public static class Connect extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object cameraClient = method.invoke(who, args);
+            if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
+                return wrapCamera1Client(cameraClient);
+            }
+            return cameraClient;
+        }
+    }
+
+    @ProxyMethod("connectLegacy")
+    public static class ConnectLegacy extends MethodHook {
+        @Override
+        protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            Object cameraClient = method.invoke(who, args);
+            if (cameraClient != null && VirtualCameraEngine.getVideoFile() != null) {
+                return wrapCamera1Client(cameraClient);
+            }
+            return cameraClient;
+        }
+    }
+
     @ProxyMethod("connectDevice")
     public static class ConnectDevice extends MethodHook {
         @Override
@@ -57,6 +81,31 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                 return wrapCameraDeviceUser(deviceUser);
             }
             return deviceUser;
+        }
+    }
+
+    private static Object wrapCamera1Client(final Object realClient) {
+        try {
+            Class<?>[] interfaces = realClient.getClass().getInterfaces();
+            if (interfaces.length == 0) return realClient;
+
+            return Proxy.newProxyInstance(
+                realClient.getClass().getClassLoader(),
+                interfaces,
+                (proxy, method, args) -> {
+                    String name = method.getName();
+                    if (("setPreviewTarget".equals(name) || "setPreviewDisplay".equals(name)) && args != null && args.length > 0 && args[0] instanceof Surface) {
+                        File video = VirtualCameraEngine.getVideoFile();
+                        if (video != null) {
+                            VirtualCameraEngine.playVideoOnSurface((Surface) args[0]);
+                            Slog.i(TAG, "VCam intercepted Camera1 Surface!");
+                        }
+                    }
+                    return method.invoke(realClient, args);
+                }
+            );
+        } catch (Throwable e) {
+            return realClient;
         }
     }
 
