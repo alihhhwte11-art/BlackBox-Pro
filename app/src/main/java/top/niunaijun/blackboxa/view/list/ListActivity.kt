@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import cbfg.rvadapter.RVAdapter
 import com.ferfalk.simplesearchview.SimpleSearchView
+import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.bean.InstalledAppBean
 import top.niunaijun.blackboxa.databinding.ActivityListBinding
@@ -83,10 +84,11 @@ class ListActivity : BaseActivity() {
 
         viewModel.appsLiveData.observe(this) {
             if (it != null) {
-                this.appList = it
+                val finalList = if (it.isNotEmpty()) it else loadInstalledAppsDirectly(userID)
+                this.appList = finalList
                 viewBinding.searchView.setQuery("", false)
                 filterApp("")
-                if (it.isNotEmpty()) {
+                if (finalList.isNotEmpty()) {
                     viewBinding.stateView.showContent()
                     viewModel.previewInstalledList()
                 } else {
@@ -94,6 +96,40 @@ class ListActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    private fun loadInstalledAppsDirectly(userID: Int): List<InstalledAppBean> {
+        val result = mutableListOf<InstalledAppBean>()
+        try {
+            val pm = packageManager
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
+            val addedPkgs = HashSet<String>()
+            val core = BlackBoxCore.get()
+
+            for (info in resolveInfos) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == packageName || addedPkgs.contains(pkg)) continue
+                addedPkgs.add(pkg)
+                try {
+                    val appInfo = pm.getApplicationInfo(pkg, 0)
+                    val label = pm.getApplicationLabel(appInfo).toString()
+                    val icon = pm.getApplicationIcon(appInfo)
+                    result.add(
+                        InstalledAppBean(
+                            label,
+                            icon,
+                            pkg,
+                            appInfo.sourceDir,
+                            core.isInstalled(pkg, userID)
+                        )
+                    )
+                } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+        return result
     }
 
     private fun filterApp(newText: String) {
