@@ -1,8 +1,6 @@
 package top.niunaijun.blackbox.fake.service;
 
 import android.graphics.SurfaceTexture;
-import android.hardware.camera2.params.OutputConfiguration;
-import android.os.Build;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.view.Surface;
@@ -11,6 +9,8 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 
 import black.android.os.BRServiceManager;
 import top.niunaijun.blackbox.BlackBoxCore;
@@ -137,13 +137,16 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                 interfaces,
                 (proxy, method, args) -> {
                     try {
-                        String name = method.getName();
-                        if ("createStream".equals(name) && args != null && args.length > 0 && args[0] != null) {
-                            File video = VirtualCameraEngine.getVideoFile();
-                            if (video != null) {
-                                Surface targetSurface = extractAndReplaceSurface(args[0]);
-                                if (targetSurface != null) {
-                                    VirtualCameraEngine.playVideoOnSurface(targetSurface);
+                        if (args != null && VirtualCameraEngine.getVideoFile() != null) {
+                            for (int i = 0; i < args.length; i++) {
+                                Object arg = args[i];
+                                if (arg == null) continue;
+                                if (arg instanceof Surface) {
+                                    Surface real = (Surface) arg;
+                                    VirtualCameraEngine.playVideoOnSurface(real);
+                                    args[i] = createDummySurface();
+                                } else {
+                                    extractAndReplaceAllSurfaces(arg);
                                 }
                             }
                         }
@@ -156,26 +159,39 @@ public class VirtualCameraProxy extends BinderInvocationStub {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static Surface extractAndReplaceSurface(Object outputConfig) {
-        try {
-            SurfaceTexture dummyTex = new SurfaceTexture(0);
-            dummyTex.setDefaultBufferSize(1280, 720);
-            Surface dummySurface = new Surface(dummyTex);
+    private static Surface createDummySurface() {
+        SurfaceTexture dummyTex = new SurfaceTexture(0);
+        dummyTex.setDefaultBufferSize(1280, 720);
+        return new Surface(dummyTex);
+    }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && outputConfig instanceof OutputConfiguration) {
-                OutputConfiguration oc = (OutputConfiguration) outputConfig;
-                Surface real = oc.getSurface();
-                if (real != null) {
-                    Field fSurfaces = OutputConfiguration.class.getDeclaredField("mSurfaces");
-                    fSurfaces.setAccessible(true);
-                    java.util.ArrayList<Surface> newList = new java.util.ArrayList<>();
-                    newList.add(dummySurface);
-                    fSurfaces.set(oc, newList);
-                    return real;
+    @SuppressWarnings("unchecked")
+    private static void extractAndReplaceAllSurfaces(Object obj) {
+        if (obj == null) return;
+        Class<?> clazz = obj.getClass();
+        while (clazz != null && clazz != Object.class) {
+            try {
+                for (Field f : clazz.getDeclaredFields()) {
+                    f.setAccessible(true);
+                    Object val = f.get(obj);
+                    if (val instanceof Surface) {
+                        Surface real = (Surface) val;
+                        VirtualCameraEngine.playVideoOnSurface(real);
+                        f.set(obj, createDummySurface());
+                    } else if (val instanceof List) {
+                        List<Object> list = (List<Object>) val;
+                        for (int j = 0; j < list.size(); j++) {
+                            Object item = list.get(j);
+                            if (item instanceof Surface) {
+                                Surface real = (Surface) item;
+                                VirtualCameraEngine.playVideoOnSurface(real);
+                                list.set(j, createDummySurface());
+                            }
+                        }
+                    }
                 }
-            }
-        } catch (Throwable ignored) {}
-        return null;
+            } catch (Throwable ignored) {}
+            clazz = clazz.getSuperclass();
+        }
     }
 }
