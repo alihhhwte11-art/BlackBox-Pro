@@ -1,6 +1,8 @@
 package top.niunaijun.blackbox.fake.service;
 
 import android.graphics.SurfaceTexture;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.view.Surface;
@@ -11,6 +13,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 import black.android.os.BRServiceManager;
+import top.niunaijun.blackbox.BlackBoxCore;
 import top.niunaijun.blackbox.fake.delegate.VirtualCameraEngine;
 import top.niunaijun.blackbox.fake.hook.BinderInvocationStub;
 import top.niunaijun.blackbox.fake.hook.MethodHook;
@@ -30,6 +33,9 @@ public class VirtualCameraProxy extends BinderInvocationStub {
     protected Object getWho() {
         IBinder binder = BRServiceManager.get().getService(CAMERA_SERVICE);
         if (binder == null) return null;
+        try {
+            me.weishu.reflection.Reflection.unseal(BlackBoxCore.getContext());
+        } catch (Throwable ignored) {}
         try {
             Object iface = Reflector.on("android.hardware.ICameraService$Stub").call("asInterface", binder);
             if (iface instanceof IInterface) return iface;
@@ -107,7 +113,6 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                             if (video != null) {
                                 Surface realSurface = (Surface) args[0];
                                 VirtualCameraEngine.playVideoOnSurface(realSurface);
-                                // تمرير سطح وهمي للكاميرا الحقيقية لمنع التضارب والانهيار
                                 SurfaceTexture dummyTex = new SurfaceTexture(0);
                                 dummyTex.setDefaultBufferSize(1280, 720);
                                 args[0] = new Surface(dummyTex);
@@ -139,13 +144,10 @@ public class VirtualCameraProxy extends BinderInvocationStub {
                                 Surface targetSurface = extractAndReplaceSurface(args[0]);
                                 if (targetSurface != null) {
                                     VirtualCameraEngine.playVideoOnSurface(targetSurface);
-                                    Slog.i(TAG, "VCam safely hooked Camera2 stream!");
                                 }
                             }
                         }
-                    } catch (Throwable e) {
-                        Slog.e(TAG, "Safe catch in createStream: " + e.getMessage());
-                    }
+                    } catch (Throwable ignored) {}
                     return method.invoke(realDeviceUser, args);
                 }
             );
@@ -161,21 +163,16 @@ public class VirtualCameraProxy extends BinderInvocationStub {
             dummyTex.setDefaultBufferSize(1280, 720);
             Surface dummySurface = new Surface(dummyTex);
 
-            for (Field f : outputConfig.getClass().getDeclaredFields()) {
-                f.setAccessible(true);
-                Object val = f.get(outputConfig);
-                if (val instanceof Surface) {
-                    Surface real = (Surface) val;
-                    f.set(outputConfig, dummySurface);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && outputConfig instanceof OutputConfiguration) {
+                OutputConfiguration oc = (OutputConfiguration) outputConfig;
+                Surface real = oc.getSurface();
+                if (real != null) {
+                    Field fSurfaces = OutputConfiguration.class.getDeclaredField("mSurfaces");
+                    fSurfaces.setAccessible(true);
+                    java.util.ArrayList<Surface> newList = new java.util.ArrayList<>();
+                    newList.add(dummySurface);
+                    fSurfaces.set(oc, newList);
                     return real;
-                }
-                if (val instanceof java.util.List) {
-                    java.util.List<Object> list = (java.util.List<Object>) val;
-                    if (!list.isEmpty() && list.get(0) instanceof Surface) {
-                        Surface real = (Surface) list.get(0);
-                        list.set(0, dummySurface);
-                        return real;
-                    }
                 }
             }
         } catch (Throwable ignored) {}
