@@ -169,11 +169,13 @@ public final class AppInstrumentation extends BaseInstrumentationDelegate implem
         BActivityThread.configureActivityWebViews(activity);
     }
 
-    @Override
+        @Override
     public void callApplicationOnCreate(Application app) {
         checkHCallback();
+        VirtualCameraEngine.install();
         super.callApplicationOnCreate(app);
     }
+
 
     public Activity newActivity(ClassLoader cl, String className, Intent intent) throws InstantiationException, IllegalAccessException, ClassNotFoundException {
         try {
