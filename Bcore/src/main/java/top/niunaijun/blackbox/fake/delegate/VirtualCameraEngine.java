@@ -6,6 +6,8 @@ import android.util.Log;
 import android.view.Surface;
 
 import java.io.File;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.WeakHashMap;
 
 public class VirtualCameraEngine {
@@ -13,7 +15,7 @@ public class VirtualCameraEngine {
     private static final WeakHashMap<Surface, MediaPlayer> sActivePlayers = new WeakHashMap<>();
 
     public static void install() {
-        Log.i(TAG, "Built-in Virtual Camera Engine ready.");
+        Log.i(TAG, "Built-in Virtual Camera Engine (WebRTC/Calls Ready).");
     }
 
     public static File getVideoFile() {
@@ -33,7 +35,17 @@ public class VirtualCameraEngine {
             File videoFile = getVideoFile();
             if (videoFile == null || surface == null || !surface.isValid()) return;
 
-            // منع إعادة التشغيل المتكرر على نفس السطح (سبب الرعشة)
+            // تنظيف أي مشغل منتهي الصلاحية
+            Iterator<Map.Entry<Surface, MediaPlayer>> it = sActivePlayers.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Surface, MediaPlayer> entry = it.next();
+                Surface s = entry.getKey();
+                if (s == null || !s.isValid()) {
+                    try { entry.getValue().release(); } catch (Throwable ignored) {}
+                    it.remove();
+                }
+            }
+
             MediaPlayer existing = sActivePlayers.get(surface);
             if (existing != null) {
                 try {
@@ -51,10 +63,13 @@ public class VirtualCameraEngine {
             player.setVolume(vol, vol);
             player.setOnPreparedListener(mp -> {
                 try {
-                    mp.start();
-                    Log.i(TAG, "Smoothly playing virtual video on surface.");
+                    if (surface.isValid()) {
+                        mp.start();
+                        Log.i(TAG, "Streaming virtual video to call/camera surface!");
+                    }
                 } catch (Throwable ignored) {}
             });
+            player.setOnErrorListener((mp, what, extra) -> true);
             player.prepareAsync();
             sActivePlayers.put(surface, player);
         } catch (Throwable e) {
