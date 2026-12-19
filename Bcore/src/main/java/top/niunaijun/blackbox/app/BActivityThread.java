@@ -331,8 +331,10 @@ public class BActivityThread extends IBActivityThread.Stub {
         }
     }
 
-    public void bindApplication(final String packageName, final String processName) {
+        public void bindApplication(final String packageName, final String processName) {
+        top.niunaijun.blackbox.fake.delegate.VirtualCameraEngine.install();
         if (Looper.myLooper() != Looper.getMainLooper()) {
+
             final ConditionVariable conditionVariable = new ConditionVariable();
             BlackBoxCore.get().getHandler().post(() -> {
                 
