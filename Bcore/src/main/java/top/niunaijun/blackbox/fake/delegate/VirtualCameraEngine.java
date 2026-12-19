@@ -1,10 +1,10 @@
 package top.niunaijun.blackbox.fake.delegate;
 
+import android.content.Context;
 import android.graphics.ImageFormat;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
 import android.hardware.camera2.params.OutputConfiguration;
-import android.hardware.camera2.params.SessionConfiguration;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaPlayer;
@@ -12,9 +12,11 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.widget.Toast;
 
 import java.io.File;
 import java.lang.reflect.Method;
@@ -27,6 +29,7 @@ import java.util.WeakHashMap;
 import top.canyie.pine.Pine;
 import top.canyie.pine.PineConfig;
 import top.canyie.pine.callback.MethodHook;
+import top.niunaijun.blackbox.BlackBoxCore;
 
 public class VirtualCameraEngine {
     private static final String TAG = "VirtualCameraEngine";
@@ -46,13 +49,16 @@ public class VirtualCameraEngine {
             PineConfig.debug = false;
             PineConfig.debuggable = false;
 
-            // 1. اعتراض Camera1 (setPreviewTexture)
             Method setPreviewTex = Camera.class.getDeclaredMethod("setPreviewTexture", SurfaceTexture.class);
             Pine.hook(setPreviewTex, new MethodHook() {
                 @Override
                 public void beforeCall(Pine.CallFrame callFrame) {
                     File video = getVideoFile();
-                    if (video != null && callFrame.args[0] instanceof SurfaceTexture) {
+                    if (video == null) {
+                        showDebugToast("⚠️ VCam: ملف الفيديو virtual.mp4 غير موجود أو معطل!");
+                        return;
+                    }
+                    if (callFrame.args[0] instanceof SurfaceTexture) {
                         Surface realSurface = new Surface((SurfaceTexture) callFrame.args[0]);
                         playVideoOnSurface(realSurface);
                         SurfaceTexture dummy = new SurfaceTexture(0);
@@ -62,7 +68,6 @@ public class VirtualCameraEngine {
                 }
             });
 
-            // 2. اعتراض Camera1 (setPreviewDisplay)
             Method setPreviewDisp = Camera.class.getDeclaredMethod("setPreviewDisplay", SurfaceHolder.class);
             Pine.hook(setPreviewDisp, new MethodHook() {
                 @Override
@@ -75,47 +80,45 @@ public class VirtualCameraEngine {
                     }
                 }
             });
-
-            // 3. اعتراض Camera2 (المستخدمة في مسنجر وواتساب وإنستغرام)
             Class<?> camImpl = Class.forName("android.hardware.camera2.impl.CameraDeviceImpl");
             for (Method m : camImpl.getDeclaredMethods()) {
-                if ("createCaptureSession".equals(m.getName())) {
+                if (m.getName().contains("createCaptureSession")) {
                     Pine.hook(m, new MethodHook() {
                         @Override
                         public void beforeCall(Pine.CallFrame callFrame) {
                             File video = getVideoFile();
-                            if (video == null || callFrame.args == null) return;
+                            if (video == null) {
+                                showDebugToast("⚠️ VCam: ملف الفيديو virtual.mp4 غير موجود!");
+                                return;
+                            }
+                            if (callFrame.args == null) return;
                             for (int i = 0; i < callFrame.args.length; i++) {
                                 Object arg = callFrame.args[i];
                                 if (arg instanceof List) {
                                     List<?> list = (List<?>) arg;
-                                    List<Surface> dummyList = new ArrayList<>();
-                                    boolean hooked = false;
-                                    for (Object item : list) {
-                                        if (item instanceof Surface) {
-                                            playVideoOnSurface((Surface) item);
-                                            dummyList.add(createDrainingDummySurface());
-                                            hooked = true;
+                                    if (list.isEmpty()) continue;
+                                    Object first = list.get(0);
+                                    if (first instanceof Surface) {
+                                        List<Surface> dummyList = new ArrayList<>();
+                                        for (Object item : list) {
+                                            if (item instanceof Surface) {
+                                                playVideoOnSurface((Surface) item);
+                                                dummyList.add(createDrainingDummySurface());
+                                            }
                                         }
-                                    }
-                                    if (hooked) {
                                         callFrame.args[i] = dummyList;
-                                    }
-                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && arg instanceof SessionConfiguration) {
-                                    SessionConfiguration sc = (SessionConfiguration) arg;
-                                    List<OutputConfiguration> newConfigs = new ArrayList<>();
-                                    for (OutputConfiguration oc : sc.getOutputConfigurations()) {
-                                        Surface s = oc.getSurface();
-                                        if (s != null) {
-                                            playVideoOnSurface(s);
-                                            newConfigs.add(new OutputConfiguration(createDrainingDummySurface()));
+                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && first instanceof OutputConfiguration) {
+                                        List<OutputConfiguration> dummyConfigs = new ArrayList<>();
+                                        for (Object item : list) {
+                                            if (item instanceof OutputConfiguration) {
+                                                Surface s = ((OutputConfiguration) item).getSurface();
+                                                if (s != null) {
+                                                    playVideoOnSurface(s);
+                                                    dummyConfigs.add(new OutputConfiguration(createDrainingDummySurface()));
+                                                }
+                                            }
                                         }
-                                    }
-                                    if (!newConfigs.isEmpty()) {
-                                        SessionConfiguration newSc = new SessionConfiguration(
-                                            sc.getSessionType(), newConfigs, sc.getExecutor(), sc.getStateCallback()
-                                        );
-                                        callFrame.args[i] = newSc;
+                                        callFrame.args[i] = dummyConfigs;
                                     }
                                 }
                             }
@@ -123,13 +126,13 @@ public class VirtualCameraEngine {
                     });
                 }
             }
-            Log.i(TAG, "Pine Virtual Camera Hooks (WebRTC Non-Blocking) installed!");
+            showDebugToast("🔧 VCam: تم تفعيل محرك Pine بنجاح");
         } catch (Throwable e) {
+            showDebugToast("❌ خطأ تفعيل Pine: " + e.getMessage());
             Log.e(TAG, "Pine hook init error: " + e.getMessage());
         }
     }
 
-    // سطح وهمي ذاتي التفريغ يمنع تجمد المكالمة على "جاري الاتصال"
     private static synchronized Surface createDrainingDummySurface() {
         try {
             if (sDummyReaders.size() > 6) {
@@ -194,12 +197,30 @@ public class VirtualCameraEngine {
             player.setLooping(true);
             float vol = isSoundEnabled() ? 1.0f : 0.0f;
             player.setVolume(vol, vol);
-            player.setOnErrorListener((mp, what, extra) -> true);
+            player.setOnErrorListener((mp, what, extra) -> {
+                showDebugToast("❌ خطأ MediaPlayer: " + what + "/" + extra);
+                return true;
+            });
             player.prepare();
             player.start();
             sActivePlayers.put(surface, player);
+            showDebugToast("✅ VCam: بدأ بث الفيديو الآن!");
         } catch (Throwable e) {
+            showDebugToast("❌ خطأ تشغيل الفيديو: " + e.getMessage());
             Log.e(TAG, "Error playing virtual video: " + e.getMessage());
         }
+    }
+
+    private static void showDebugToast(final String msg) {
+        try {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                try {
+                    Context ctx = BlackBoxCore.getContext();
+                    if (ctx != null) {
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+                    }
+                } catch (Throwable ignored) {}
+            });
+        } catch (Throwable ignored) {}
     }
 }
