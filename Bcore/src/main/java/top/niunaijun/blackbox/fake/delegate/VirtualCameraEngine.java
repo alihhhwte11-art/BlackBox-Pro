@@ -1,16 +1,17 @@
 package top.niunaijun.blackbox.fake.delegate;
 
+import android.graphics.ImageFormat;
 import android.graphics.SurfaceTexture;
 import android.hardware.Camera;
-import android.hardware.camera2.CameraCaptureSession;
-import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
+import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -30,16 +31,22 @@ import top.canyie.pine.callback.MethodHook;
 public class VirtualCameraEngine {
     private static final String TAG = "VirtualCameraEngine";
     private static final WeakHashMap<Surface, MediaPlayer> sActivePlayers = new WeakHashMap<>();
+    private static final List<ImageReader> sDummyReaders = new ArrayList<>();
+    private static Handler sDrainHandler;
     private static boolean sInstalled = false;
 
     public static synchronized void install() {
         if (sInstalled) return;
         sInstalled = true;
         try {
+            HandlerThread ht = new HandlerThread("VCamDrainThread");
+            ht.start();
+            sDrainHandler = new Handler(ht.getLooper());
+
             PineConfig.debug = false;
             PineConfig.debuggable = false;
 
-            // 1. اعتراض الكاميرا الكلاسيكية (Camera1 - setPreviewTexture)
+            // 1. اعتراض Camera1 (setPreviewTexture)
             Method setPreviewTex = Camera.class.getDeclaredMethod("setPreviewTexture", SurfaceTexture.class);
             Pine.hook(setPreviewTex, new MethodHook() {
                 @Override
@@ -51,12 +58,11 @@ public class VirtualCameraEngine {
                         SurfaceTexture dummy = new SurfaceTexture(0);
                         dummy.setDefaultBufferSize(1280, 720);
                         callFrame.args[0] = dummy;
-                        Log.i(TAG, "Pine hooked Camera1 setPreviewTexture!");
                     }
                 }
             });
 
-            // 2. اعتراض الكاميرا الكلاسيكية (Camera1 - setPreviewDisplay)
+            // 2. اعتراض Camera1 (setPreviewDisplay)
             Method setPreviewDisp = Camera.class.getDeclaredMethod("setPreviewDisplay", SurfaceHolder.class);
             Pine.hook(setPreviewDisp, new MethodHook() {
                 @Override
@@ -66,12 +72,11 @@ public class VirtualCameraEngine {
                         Surface realSurface = ((SurfaceHolder) callFrame.args[0]).getSurface();
                         playVideoOnSurface(realSurface);
                         callFrame.setResult(null);
-                        Log.i(TAG, "Pine hooked Camera1 setPreviewDisplay!");
                     }
                 }
             });
 
-            // 3. اعتراض الكاميرا الحديثة (Camera2 - createCaptureSession بالطريقة الكلاسيكية)
+            // 3. اعتراض Camera2 (المستخدمة في مسنجر وواتساب وإنستغرام)
             Class<?> camImpl = Class.forName("android.hardware.camera2.impl.CameraDeviceImpl");
             for (Method m : camImpl.getDeclaredMethods()) {
                 if ("createCaptureSession".equals(m.getName())) {
@@ -89,13 +94,12 @@ public class VirtualCameraEngine {
                                     for (Object item : list) {
                                         if (item instanceof Surface) {
                                             playVideoOnSurface((Surface) item);
-                                            dummyList.add(createDummySurface());
+                                            dummyList.add(createDrainingDummySurface());
                                             hooked = true;
                                         }
                                     }
                                     if (hooked) {
                                         callFrame.args[i] = dummyList;
-                                        Log.i(TAG, "Pine hooked Camera2 List<Surface>!");
                                     }
                                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && arg instanceof SessionConfiguration) {
                                     SessionConfiguration sc = (SessionConfiguration) arg;
@@ -104,7 +108,7 @@ public class VirtualCameraEngine {
                                         Surface s = oc.getSurface();
                                         if (s != null) {
                                             playVideoOnSurface(s);
-                                            newConfigs.add(new OutputConfiguration(createDummySurface()));
+                                            newConfigs.add(new OutputConfiguration(createDrainingDummySurface()));
                                         }
                                     }
                                     if (!newConfigs.isEmpty()) {
@@ -112,7 +116,6 @@ public class VirtualCameraEngine {
                                             sc.getSessionType(), newConfigs, sc.getExecutor(), sc.getStateCallback()
                                         );
                                         callFrame.args[i] = newSc;
-                                        Log.i(TAG, "Pine hooked Camera2 SessionConfiguration!");
                                     }
                                 }
                             }
@@ -120,16 +123,33 @@ public class VirtualCameraEngine {
                     });
                 }
             }
-            Log.i(TAG, "Pine Virtual Camera Hooks installed successfully!");
+            Log.i(TAG, "Pine Virtual Camera Hooks (WebRTC Non-Blocking) installed!");
         } catch (Throwable e) {
             Log.e(TAG, "Pine hook init error: " + e.getMessage());
         }
     }
 
-    private static Surface createDummySurface() {
-        SurfaceTexture dummy = new SurfaceTexture(0);
-        dummy.setDefaultBufferSize(1280, 720);
-        return new Surface(dummy);
+    // سطح وهمي ذاتي التفريغ يمنع تجمد المكالمة على "جاري الاتصال"
+    private static synchronized Surface createDrainingDummySurface() {
+        try {
+            if (sDummyReaders.size() > 6) {
+                ImageReader old = sDummyReaders.remove(0);
+                try { old.close(); } catch (Throwable ignored) {}
+            }
+            ImageReader reader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 2);
+            reader.setOnImageAvailableListener(r -> {
+                try {
+                    Image img = r.acquireLatestImage();
+                    if (img != null) img.close();
+                } catch (Throwable ignored) {}
+            }, sDrainHandler);
+            sDummyReaders.add(reader);
+            return reader.getSurface();
+        } catch (Throwable e) {
+            SurfaceTexture dummy = new SurfaceTexture(0);
+            dummy.setDefaultBufferSize(640, 480);
+            return new Surface(dummy);
+        }
     }
 
     public static File getVideoFile() {
@@ -174,13 +194,9 @@ public class VirtualCameraEngine {
             player.setLooping(true);
             float vol = isSoundEnabled() ? 1.0f : 0.0f;
             player.setVolume(vol, vol);
-            player.setOnPreparedListener(mp -> {
-                try {
-                    if (surface.isValid()) mp.start();
-                } catch (Throwable ignored) {}
-            });
             player.setOnErrorListener((mp, what, extra) -> true);
-            player.prepareAsync();
+            player.prepare();
+            player.start();
             sActivePlayers.put(surface, player);
         } catch (Throwable e) {
             Log.e(TAG, "Error playing virtual video: " + e.getMessage());
